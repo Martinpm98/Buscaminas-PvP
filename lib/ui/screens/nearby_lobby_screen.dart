@@ -51,12 +51,17 @@ class _NearbyLobbyScreenState extends State<NearbyLobbyScreen> {
       if (!mounted) return;
       if (msg['type'] == 'start') {
         final seed = (msg['seed'] as num).toInt();
+        final modeName = msg['mode'] as String?;
+        final resolvedMode = GameMode.values.firstWhere(
+          (m) => m.name == modeName,
+          orElse: () => widget.mode,
+        );
         final sizeName = msg['boardSize'] as String?;
         final size = BoardSize.values.firstWhere(
           (b) => b.name == sizeName,
           orElse: () => widget.boardSize,
         );
-        _launchGame(seed: seed, boardSize: size);
+        _launchGame(mode: resolvedMode, seed: seed, boardSize: size);
       }
     });
   }
@@ -92,6 +97,7 @@ class _NearbyLobbyScreenState extends State<NearbyLobbyScreen> {
     });
 
     await _transport.startHosting(
+      mode: widget.mode,
       hostName: name,
       onPeerConnected: (peerName) async {
         final seed = Random().nextInt(1 << 30);
@@ -103,7 +109,11 @@ class _NearbyLobbyScreenState extends State<NearbyLobbyScreen> {
           ),
         );
         if (mounted) {
-          _launchGame(seed: seed, boardSize: widget.boardSize);
+          _launchGame(
+            mode: widget.mode,
+            seed: seed,
+            boardSize: widget.boardSize,
+          );
         }
       },
       onError: (err) {
@@ -127,6 +137,7 @@ class _NearbyLobbyScreenState extends State<NearbyLobbyScreen> {
     });
 
     await _transport.startDiscovery(
+      mode: widget.mode,
       playerName: name,
       onError: (err) {
         if (mounted) {
@@ -156,9 +167,13 @@ class _NearbyLobbyScreenState extends State<NearbyLobbyScreen> {
     );
   }
 
-  void _launchGame({required int seed, required BoardSize boardSize}) {
+  void _launchGame({
+    required GameMode mode,
+    required int seed,
+    required BoardSize boardSize,
+  }) {
     _handedOffToGame = true;
-    final Widget screen = widget.mode == GameMode.pvpFlags
+    final Widget screen = mode == GameMode.pvpFlags
         ? FlagsGameScreen(
             services: widget.services,
             opponent: MatchOpponent.nearbyLocal,

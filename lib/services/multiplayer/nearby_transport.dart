@@ -18,7 +18,8 @@ class DiscoveredPeer {
 /// Multijugador local 100% sin internet usando Google Nearby Connections
 /// (Bluetooth + BLE + Wi-Fi Direct P2P sin emparejamiento manual).
 class NearbyTransport implements MultiplayerTransport {
-  static const String serviceId = 'com.buscaminaspvp.nearby';
+  static String serviceIdFor(GameMode mode) =>
+      'com.buscaminaspvp.nearby.${mode.name}';
 
   final Nearby _nearby = Nearby();
   final _incomingController = StreamController<Map<String, dynamic>>.broadcast();
@@ -65,8 +66,9 @@ class NearbyTransport implements MultiplayerTransport {
     return btGranted || locGranted;
   }
 
-  /// Anfitrión: anuncia la partida localmente para que otro dispositivo cercano se conecte.
+  /// Anfitrión: anuncia la partida localmente solo para jugadores del mismo modo.
   Future<void> startHosting({
+    required GameMode mode,
     required String hostName,
     required void Function(String peerName) onPeerConnected,
     required void Function(String error) onError,
@@ -78,7 +80,7 @@ class NearbyTransport implements MultiplayerTransport {
       await _nearby.startAdvertising(
         hostName,
         Strategy.P2P_POINT_TO_POINT,
-        serviceId: serviceId,
+        serviceId: serviceIdFor(mode),
         onConnectionInitiated: (endpointId, info) async {
           _opponentName = info.endpointName;
           await _nearby.acceptConnection(
@@ -108,8 +110,9 @@ class NearbyTransport implements MultiplayerTransport {
     }
   }
 
-  /// Invitado: busca partidas locales cercanas sin internet.
+  /// Invitado: busca únicamente partidas locales cercanas del mismo modo.
   Future<void> startDiscovery({
+    required GameMode mode,
     required String playerName,
     required void Function(String error) onError,
   }) async {
@@ -122,7 +125,7 @@ class NearbyTransport implements MultiplayerTransport {
       await _nearby.startDiscovery(
         playerName,
         Strategy.P2P_POINT_TO_POINT,
-        serviceId: serviceId,
+        serviceId: serviceIdFor(mode),
         onEndpointFound: (endpointId, name, svcId) {
           _discoveredPeers[endpointId] = DiscoveredPeer(
             endpointId: endpointId,

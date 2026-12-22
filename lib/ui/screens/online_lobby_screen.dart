@@ -142,7 +142,11 @@ class _OnlineLobbyScreenState extends State<OnlineLobbyScreen> {
     });
     try {
       final playerName = await widget.services.prefs.getPlayerName();
-      await _transport.joinPrivateRoom(code: code, playerName: playerName);
+      await _transport.joinPrivateRoom(
+        code: code,
+        playerName: playerName,
+        expectedMode: widget.mode,
+      );
     } catch (e) {
       if (mounted) {
         setState(() {

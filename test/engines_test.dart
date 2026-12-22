@@ -3,6 +3,7 @@ import 'package:buscaminas_pvp/core/ai/flags_ai.dart';
 import 'package:buscaminas_pvp/core/engine/classic_engine.dart';
 import 'package:buscaminas_pvp/core/engine/flags_engine.dart';
 import 'package:buscaminas_pvp/core/models/game_mode.dart';
+import 'package:buscaminas_pvp/services/multiplayer/nearby_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -157,6 +158,15 @@ void main() {
       ai.performStep(engine);
       final after = engine.revealedSafeCount + engine.flagsPlaced;
       expect(after, greaterThanOrEqualTo(before));
+    });
+  });
+
+  group('Multiplayer room isolation', () {
+    test('Nearby serviceId is unique per PvP game mode', () {
+      expect(
+        NearbyTransport.serviceIdFor(GameMode.pvpFlags),
+        isNot(NearbyTransport.serviceIdFor(GameMode.pvpClassic)),
+      );
     });
   });
 }

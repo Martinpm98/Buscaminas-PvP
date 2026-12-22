@@ -101,9 +101,11 @@ class FirebaseTransport implements MultiplayerTransport {
   }
 
   /// Se une a una sala existente usando su código de 6 caracteres.
+  /// Verifica que la sala corresponda al mismo modo de juego.
   Future<Map<String, dynamic>> joinPrivateRoom({
     required String code,
     required String playerName,
+    GameMode? expectedMode,
   }) async {
     final uid = await _ensureAuth();
     _isHost = false;
@@ -121,6 +123,15 @@ class FirebaseTransport implements MultiplayerTransport {
     final data = Map<String, dynamic>.from(snapshot.value as Map);
     if (data['status'] != 'waiting') {
       throw StateError('La sala $cleanCode ya está en curso o llena.');
+    }
+    if (expectedMode != null && data['mode'] != expectedMode.name) {
+      final roomMode = GameMode.values.firstWhere(
+        (m) => m.name == data['mode'],
+        orElse: () => expectedMode,
+      );
+      throw StateError(
+        'La sala $cleanCode es del modo ${roomMode.title}. Entra a ${roomMode.title} para unirte.',
+      );
     }
 
     _opponentName = (data['hostName'] as String?) ?? 'Anfitrión';
@@ -155,6 +166,7 @@ class FirebaseTransport implements MultiplayerTransport {
         final roomData = await joinPrivateRoom(
           code: existingCode,
           playerName: playerName,
+          expectedMode: mode,
         );
         await queueRef.remove();
         return (joinedExisting: true, code: existingCode, roomData: roomData);
