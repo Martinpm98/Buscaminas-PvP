@@ -51,6 +51,8 @@ class FlagsEngine {
   int maxStreakP2 = 0;
 
   Set<GridPoint> lastMoveCells = {};
+  Set<GridPoint> lastMoveP1 = {};
+  Set<GridPoint> lastMoveP2 = {};
   PlayerSide? lastMoveBy;
 
   FlagsEngine({int? seed}) : seed = seed ?? Random().nextInt(1 << 30) {
@@ -132,6 +134,11 @@ class FlagsEngine {
     final actor = currentTurn;
     lastMoveBy = actor;
     lastMoveCells = {GridPoint(row, col)};
+    if (actor == PlayerSide.player1) {
+      lastMoveP1 = {GridPoint(row, col)};
+    } else {
+      lastMoveP2 = {GridPoint(row, col)};
+    }
 
     if (cell.hasMine) {
       cell.claimedBy = actor;
@@ -202,6 +209,11 @@ class FlagsEngine {
     }
 
     lastMoveCells = affected;
+    if (actor == PlayerSide.player1) {
+      lastMoveP1 = affected;
+    } else {
+      lastMoveP2 = affected;
+    }
     currentStreak = 0;
     _checkWinner();
     if (!isGameOver) {

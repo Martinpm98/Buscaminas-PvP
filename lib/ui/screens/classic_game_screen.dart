@@ -184,6 +184,7 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
   void _onCellTap(int row, int col) {
     if (_matchEnded) return;
     final cell = _engine.grid[row][col];
+    final wasZeroCell = !cell.hasMine && cell.adjacentMines == 0;
 
     bool changed;
     if (cell.isRevealed) {
@@ -196,6 +197,15 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
 
     if (!changed) return;
     HapticFeedback.selectionClick();
+    if (_flagMode && !cell.isRevealed) {
+      widget.services.sound.playMineFlag();
+    } else if (_engine.status == ClassicStatus.playing) {
+      if (wasZeroCell) {
+        widget.services.sound.playFloodOpen();
+      } else {
+        widget.services.sound.playTileOpen();
+      }
+    }
     setState(() {});
     _syncAfterMove();
   }
@@ -219,6 +229,7 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
     }
 
     if (_engine.status == ClassicStatus.won) {
+      widget.services.sound.playVictory();
       if (_isPvp) {
         _finishPvpMatch(
           didWin: true,
@@ -229,6 +240,7 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
       }
     } else if (_engine.status == ClassicStatus.lost) {
       HapticFeedback.heavyImpact();
+      widget.services.sound.playBombBlast();
       if (_isPvp) {
         _finishPvpMatch(
           didWin: false,
@@ -360,6 +372,19 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
       appBar: AppBar(
         title: Text('${widget.mode.title} · ${widget.boardSize.label}'),
         actions: [
+          ListenableBuilder(
+            listenable: widget.services.sound,
+            builder: (context, _) {
+              final on = widget.services.sound.enabled;
+              return IconButton(
+                tooltip: on ? 'Silenciar sonido' : 'Activar sonido',
+                icon: Icon(
+                  on ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                ),
+                onPressed: widget.services.sound.toggleSound,
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Ver reglas',
             icon: const Icon(Icons.help_outline_rounded),

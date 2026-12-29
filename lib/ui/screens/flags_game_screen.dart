@@ -1,18 +1,17 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_services.dart';
-import '../../app/theme.dart';
 import '../../core/ai/flags_ai.dart';
 import '../../core/engine/flags_engine.dart';
 import '../../core/models/achievement.dart';
 import '../../core/models/game_mode.dart';
 import '../../services/multiplayer/multiplayer_transport.dart';
 import '../widgets/ad_banner_widget.dart';
-import '../widgets/board_widget.dart';
+import '../widgets/msn_flags_board.dart';
 import '../widgets/rules_dialog.dart';
 
 class FlagsGameScreen extends StatefulWidget {
@@ -131,13 +130,33 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
     required bool useBomb,
     required bool fromRemote,
   }) {
+    final targetCell = _engine.grid[row][col];
+    final wasZeroCell = !targetCell.hasMine && targetCell.adjacentMines == 0;
+
     final res = useBomb ? _engine.useBomb(row, col) : _engine.tapCell(row, col);
     if (!res.valid) return;
 
-    if (res.minesFound > 0) {
+    final sound = widget.services.sound;
+    if (res.usedBomb) {
+      HapticFeedback.heavyImpact();
+      sound.playBombBlast();
+    } else if (res.minesFound > 0) {
       HapticFeedback.mediumImpact();
+      sound.playMineFlag();
+    } else if (wasZeroCell) {
+      HapticFeedback.selectionClick();
+      sound.playFloodOpen();
     } else {
       HapticFeedback.selectionClick();
+      sound.playTileOpen();
+    }
+
+    if (fromRemote && res.turnChanged && _engine.currentTurn == _localSide) {
+      Future<void>.delayed(const Duration(milliseconds: 140), () {
+        if (mounted && !_engine.isGameOver) {
+          sound.playTurnSwitch();
+        }
+      });
     }
 
     setState(() {
@@ -179,8 +198,13 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
 
   Future<void> _onMatchFinished() async {
     final didWin = _engine.winner == _localSide;
-    final pg = widget.services.playGames;
+    if (didWin) {
+      widget.services.sound.playVictory();
+    } else {
+      widget.services.sound.playDefeat();
+    }
 
+    final pg = widget.services.playGames;
     if (widget.opponent == MatchOpponent.nearbyLocal) {
       await pg.unlockAchievement(AchievementCatalog.nearbyDuel);
     } else if (widget.opponent == MatchOpponent.online) {
@@ -217,23 +241,30 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        backgroundColor: const Color(0xFFEAF4FF),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: MsnPalette.windowBorder, width: 2.2),
+        ),
         title: Text(
           didWin ? '¡Victoria!' : 'Derrota',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 24,
-            fontWeight: FontWeight.w800,
-            color: didWin ? AppColors.accentGreen : AppColors.player2,
+            fontWeight: FontWeight.w900,
+            color: didWin ? MsnPalette.p1Blue : MsnPalette.p2Red,
           ),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              '$_p1Name ${_engine.scoreP1}  —  ${_engine.scoreP2} $_p2Name',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              'BLUE ${_engine.scoreP1}  —  ${_engine.scoreP2} RED',
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: Color(0xFF0F172A),
+              ),
             ),
             const SizedBox(height: 8),
             Text(
@@ -241,7 +272,7 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
                   ? 'Alcanzaste las 26 minas primero.'
                   : 'Tu rival alcanzó las 26 minas primero.',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70),
+              style: const TextStyle(color: Color(0xFF334155)),
             ),
           ],
         ),
@@ -252,9 +283,16 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
               Navigator.of(ctx).pop();
               Navigator.of(context).pop();
             },
-            child: const Text('Menú'),
+            child: const Text(
+              'Menú',
+              style: TextStyle(color: MsnPalette.headerBottom),
+            ),
           ),
           FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: MsnPalette.headerTop,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () {
               Navigator.of(ctx).pop();
               final newSeed = Random().nextInt(1 << 30);
@@ -274,9 +312,39 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
     final canBomb = _engine.canUseBomb(_localSide) && !_aiThinking;
 
     return Scaffold(
+      backgroundColor: MsnPalette.outerBg,
       appBar: AppBar(
-        title: const Text('PvP Flags'),
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [MsnPalette.headerTop, MsnPalette.headerBottom],
+            ),
+          ),
+        ),
+        foregroundColor: Colors.white,
+        title: const Text(
+          'PvP Flags',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+        ),
         actions: [
+          ListenableBuilder(
+            listenable: widget.services.sound,
+            builder: (context, _) {
+              final on = widget.services.sound.enabled;
+              return IconButton(
+                tooltip: on ? 'Silenciar sonido' : 'Activar sonido',
+                icon: Icon(
+                  on ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                ),
+                onPressed: widget.services.sound.toggleSound,
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Ver reglas',
             icon: const Icon(Icons.help_outline_rounded),
@@ -287,208 +355,369 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          if (_opponentDisconnected)
-            Container(
-              width: double.infinity,
-              color: AppColors.player2.withValues(alpha: 0.2),
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-              child: const Text(
-                'El rival se ha desconectado de la partida.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.player2, fontWeight: FontWeight.w600),
+      body: Container(
+        decoration: BoxDecoration(
+          color: MsnPalette.outerBg,
+          border: Border.all(color: MsnPalette.windowBorder, width: 2.5),
+        ),
+        child: Column(
+          children: [
+            if (_opponentDisconnected)
+              Container(
+                width: double.infinity,
+                color: MsnPalette.p2Red,
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+                child: const Text(
+                  'El rival se ha desconectado de la partida.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            // Panel superior estilo Windows Live Messenger (BLUE ★ 51 ★ RED)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _MsnTeamPanel(
+                      teamLabel: 'BLUE',
+                      playerName: _p1Name,
+                      score: _engine.scoreP1,
+                      isBlue: true,
+                      isActive: _engine.currentTurn == PlayerSide.player1 &&
+                          !_engine.isGameOver,
+                      hasBombLeft: _engine.hasBombLeft(PlayerSide.player1),
+                      canActivateBomb: _localSide == PlayerSide.player1 && canBomb,
+                      bombSelected:
+                          _localSide == PlayerSide.player1 && _bombTargeting,
+                      onBombTap: () =>
+                          setState(() => _bombTargeting = !_bombTargeting),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: _MsnCenterMineBadge(remaining: _engine.remainingMines),
+                  ),
+                  Expanded(
+                    child: _MsnTeamPanel(
+                      teamLabel: 'RED',
+                      playerName: _p2Name,
+                      score: _engine.scoreP2,
+                      isBlue: false,
+                      isActive: _engine.currentTurn == PlayerSide.player2 &&
+                          !_engine.isGameOver,
+                      hasBombLeft: _engine.hasBombLeft(PlayerSide.player2),
+                      canActivateBomb: _localSide == PlayerSide.player2 && canBomb,
+                      bombSelected:
+                          _localSide == PlayerSide.player2 && _bombTargeting,
+                      onBombTap: () =>
+                          setState(() => _bombTargeting = !_bombTargeting),
+                    ),
+                  ),
+                ],
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _PlayerScoreCard(
-                    name: _p1Name,
-                    score: _engine.scoreP1,
-                    color: AppColors.player1,
-                    isActive: _engine.currentTurn == PlayerSide.player1 &&
-                        !_engine.isGameOver,
-                    hasBomb: _engine.hasBombLeft(PlayerSide.player1),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Column(
-                    children: [
-                      const Icon(Icons.flag_circle_rounded,
-                          color: AppColors.accentGold, size: 26),
-                      Text(
-                        '${_engine.remainingMines}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const Text(
-                        'restantes',
-                        style: TextStyle(fontSize: 10, color: Colors.white60),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: _PlayerScoreCard(
-                    name: _p2Name,
-                    score: _engine.scoreP2,
-                    color: AppColors.player2,
-                    isActive: _engine.currentTurn == PlayerSide.player2 &&
-                        !_engine.isGameOver,
-                    hasBomb: _engine.hasBombLeft(PlayerSide.player2),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // Barra de estado de turno + botón de Bomba 5x5
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceElevated,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: _isMyTurn
+            // Barra de estado de turno compacta
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1F2733),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: _bombTargeting
+                        ? MsnPalette.bombGold
+                        : _isMyTurn
                             ? (_localSide == PlayerSide.player1
-                                ? AppColors.player1
-                                : AppColors.player2)
-                            : AppColors.border,
-                      ),
-                    ),
-                    child: Text(
-                      _bombTargeting
-                          ? '💣 Toca el centro del área 5×5 para detonar'
-                          : _aiThinking
-                              ? 'La IA está pensando...'
-                              : _isMyTurn
-                                  ? 'Tu turno · Busca una mina (Meta: 26)'
-                                  : 'Turno del rival...',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                                ? MsnPalette.p1BlueLight
+                                : MsnPalette.p2RedLight)
+                            : const Color(0xFF374151),
+                    width: 1.3,
                   ),
                 ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: canBomb
-                      ? () => setState(() => _bombTargeting = !_bombTargeting)
-                      : null,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _bombTargeting
-                        ? AppColors.accentGold
-                        : AppColors.surfaceElevated,
-                    foregroundColor:
-                        _bombTargeting ? Colors.black : AppColors.accentGold,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
+                child: Text(
+                  _bombTargeting
+                      ? '💣 Modo Bomba 5×5 activo · Toca una casilla del tablero'
+                      : _aiThinking
+                          ? 'Tu rival está haciendo una jugada...'
+                          : _isMyTurn
+                              ? (_engine.currentStreak > 0
+                                  ? '¡Mina encontrada! Racha ×${_engine.currentStreak} · Vuelves a jugar'
+                                  : 'Tu turno · Encuentra una mina (Meta: 26)')
+                              : 'Tu rival está haciendo una jugada...',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
                   ),
-                  icon: const Icon(Icons.local_fire_department_rounded, size: 18),
-                  label: Text(_bombTargeting ? 'Cancelar' : 'Bomba 5×5'),
                 ),
-              ],
+              ),
+            ),
+            Expanded(
+              child: MsnFlagsBoardWidget(
+                grid: _engine.grid,
+                bombTargeting: _bombTargeting,
+                lastMoveP1: _engine.lastMoveP1,
+                lastMoveP2: _engine.lastMoveP2,
+                onCellTap: _onCellTap,
+              ),
+            ),
+            AdBannerWidget(adService: widget.services.ads),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Marcador central oscuro con las dos estrellas plateadas ★ 51 ★ del original.
+class _MsnCenterMineBadge extends StatelessWidget {
+  final int remaining;
+
+  const _MsnCenterMineBadge({required this.remaining});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1F242D),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFF6B7280), width: 1.2),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.star_rounded, size: 12, color: Color(0xFFD1D5DB)),
+              SizedBox(width: 2),
+              Icon(Icons.star_rounded, size: 12, color: Color(0xFFD1D5DB)),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFF6B7280), Color(0xFF1F2937)],
+              ),
+              border: Border.all(color: const Color(0xFFE5E7EB), width: 1.5),
+            ),
+            child: Text(
+              '$remaining',
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w900,
+                fontSize: 14,
+              ),
             ),
           ),
-          const SizedBox(height: 4),
-          Expanded(
-            child: MinesweeperBoardWidget(
-              grid: _engine.grid,
-              isFlagsMode: true,
-              bombTargeting: _bombTargeting,
-              highlightedCells: _engine.lastMoveCells,
-              onCellTap: _onCellTap,
-            ),
-          ),
-          AdBannerWidget(adService: widget.services.ads),
         ],
       ),
     );
   }
 }
 
-class _PlayerScoreCard extends StatelessWidget {
-  final String name;
+/// Panel de jugador BLUE / RED fiel al diseño de Windows Live Messenger:
+/// degradado brillante, encabezado BLUE/RED, silueta Buddy, bandera + puntaje y botón Bomba.
+class _MsnTeamPanel extends StatelessWidget {
+  final String teamLabel;
+  final String playerName;
   final int score;
-  final Color color;
+  final bool isBlue;
   final bool isActive;
-  final bool hasBomb;
+  final bool hasBombLeft;
+  final bool canActivateBomb;
+  final bool bombSelected;
+  final VoidCallback onBombTap;
 
-  const _PlayerScoreCard({
-    required this.name,
+  const _MsnTeamPanel({
+    required this.teamLabel,
+    required this.playerName,
     required this.score,
-    required this.color,
+    required this.isBlue,
     required this.isActive,
-    required this.hasBomb,
+    required this.hasBombLeft,
+    required this.canActivateBomb,
+    required this.bombSelected,
+    required this.onBombTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final gradientColors = isBlue
+        ? const [Color(0xFFE5F4FF), Color(0xFF6AB8F4), Color(0xFF9AD3FF)]
+        : const [Color(0xFFFFD8C2), Color(0xFFF35B25), Color(0xFFFF9A62)];
+    final titleColor = isBlue ? const Color(0xFF0E4EB0) : const Color(0xFFB31919);
+
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      duration: const Duration(milliseconds: 160),
+      padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: isActive ? color.withValues(alpha: 0.16) : AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isActive ? color : AppColors.border,
-          width: isActive ? 2 : 1,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: gradientColors,
         ),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isActive ? Colors.white : const Color(0xFF374151),
+          width: isActive ? 2.2 : 1.1,
+        ),
+        boxShadow: isActive
+            ? [
+                BoxShadow(
+                  color: (isBlue ? MsnPalette.p1BlueLight : MsnPalette.p2RedLight)
+                      .withValues(alpha: 0.55),
+                  blurRadius: 8,
+                ),
+              ]
+            : null,
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.flag_rounded, color: color, size: 18),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          // Encabezado BLUE / RED + Buddy + nombre
+          Row(
+            children: [
+              MsnBuddyIcon(
+                size: 22,
+                fill: isBlue ? const Color(0xFFF3F8FF) : const Color(0xFFFFC107),
+                border: isBlue ? const Color(0xFF1D4ED8) : const Color(0xFF9A3412),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      teamLabel,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.6,
+                        color: titleColor,
+                      ),
+                    ),
+                    Text(
+                      playerName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF111827),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (isActive)
+                Icon(
+                  Icons.play_arrow_rounded,
+                  size: 16,
+                  color: titleColor,
+                ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          // Píldora blanca inferior: Bandera + puntaje + botón Bomba 5x5
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: const Color(0xFF94A3B8), width: 1),
+            ),
+            child: Row(
               children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Colors.white70,
-                    fontWeight: FontWeight.w600,
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CustomPaint(
+                    painter: MsnWavingFlagPainter(
+                      primary: isBlue ? MsnPalette.p1Blue : MsnPalette.p2Red,
+                      highlight: isBlue
+                          ? MsnPalette.p1BlueLight
+                          : MsnPalette.p2RedLight,
+                      shadow: isBlue
+                          ? MsnPalette.p1BlueDark
+                          : MsnPalette.p2RedDark,
+                    ),
                   ),
                 ),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '$score / 26',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: color,
-                        ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '$score',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF111827),
                       ),
-                      if (hasBomb) ...[
-                        const SizedBox(width: 4),
-                        const Icon(
-                          Icons.local_fire_department_rounded,
-                          size: 14,
-                          color: AppColors.accentGold,
+                    ),
+                  ),
+                ),
+                // Botón de Bomba 5x5 (activo si vas perdiendo; tachado con X si ya se usó)
+                GestureDetector(
+                  onTap: canActivateBomb ? onBombTap : null,
+                  child: Container(
+                    width: 26,
+                    height: 22,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: bombSelected
+                          ? MsnPalette.bombGold
+                          : canActivateBomb
+                              ? const Color(0xFFFFF3C4)
+                              : const Color(0xFFE2E8F0),
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(
+                        color: bombSelected
+                            ? MsnPalette.p2Red
+                            : canActivateBomb
+                                ? MsnPalette.bombGold
+                                : const Color(0xFF94A3B8),
+                        width: 1.3,
+                      ),
+                    ),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Icon(
+                          Icons.crisis_alert_rounded,
+                          size: 16,
+                          color: hasBombLeft
+                              ? const Color(0xFF111827)
+                              : const Color(0xFF94A3B8),
                         ),
+                        if (!hasBombLeft)
+                          const Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: MsnPalette.p2Red,
+                          ),
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ],

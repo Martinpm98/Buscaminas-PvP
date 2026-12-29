@@ -10,6 +10,7 @@ import '../models/game_mode.dart';
 class PreferencesService {
   static const _unlockedAchievementsKey = 'unlocked_achievements';
   static const _playerNameKey = 'player_name';
+  static const _soundEnabledKey = 'sound_enabled';
 
   SharedPreferences? _prefs;
 
@@ -74,5 +75,15 @@ class PreferencesService {
     if (trimmed.isNotEmpty) {
       await prefs.setString(_playerNameKey, trimmed);
     }
+  }
+
+  Future<bool> isSoundEnabled() async {
+    final prefs = await _ensurePrefs();
+    return prefs.getBool(_soundEnabledKey) ?? true;
+  }
+
+  Future<void> setSoundEnabled(bool enabled) async {
+    final prefs = await _ensurePrefs();
+    await prefs.setBool(_soundEnabledKey, enabled);
   }
 }
