@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/cell.dart';
@@ -72,7 +73,8 @@ class MsnPalette {
 /// - Casillas abiertas: amarillo dorado con números clásicos.
 /// - Banderas azul/roja ondeantes sobre fondo azul claro con sombra base.
 /// - Corchetes de esquina [ ] azules y rojos marcando la última jugada de cada jugador.
-class MsnFlagsBoardWidget extends StatelessWidget {
+/// - Vista previa 5x5 interactiva al mantener presionado/arrastrar en modo Bomba.
+class MsnFlagsBoardWidget extends StatefulWidget {
   final List<List<Cell>> grid;
   final bool bombTargeting;
   final Set<GridPoint> lastMoveP1;
@@ -89,9 +91,46 @@ class MsnFlagsBoardWidget extends StatelessWidget {
   });
 
   @override
+  State<MsnFlagsBoardWidget> createState() => _MsnFlagsBoardWidgetState();
+}
+
+class _MsnFlagsBoardWidgetState extends State<MsnFlagsBoardWidget> {
+  GridPoint? _bombPreviewCenter;
+
+  @override
+  void didUpdateWidget(covariant MsnFlagsBoardWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.bombTargeting && _bombPreviewCenter != null) {
+      _bombPreviewCenter = null;
+    }
+  }
+
+  GridPoint? _pointFromOffset(
+    Offset localPosition,
+    double cellSize,
+    int rows,
+    int cols,
+  ) {
+    final dx = localPosition.dx;
+    final dy = localPosition.dy;
+    if (dx < 0 || dy < 0 || dx >= cols * cellSize || dy >= rows * cellSize) {
+      return null;
+    }
+    final col = (dx ~/ cellSize).clamp(0, cols - 1);
+    final row = (dy ~/ cellSize).clamp(0, rows - 1);
+    return GridPoint(row, col);
+  }
+
+  bool _isInBombPreview(int r, int c) {
+    final center = _bombPreviewCenter;
+    if (center == null) return false;
+    return (r - center.row).abs() <= 2 && (c - center.col).abs() <= 2;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final rows = grid.length;
-    final cols = grid.first.length;
+    final rows = widget.grid.length;
+    final cols = widget.grid.first.length;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -103,16 +142,91 @@ class MsnFlagsBoardWidget extends StatelessWidget {
             .floorToDouble()
             .clamp(14.0, 42.0);
 
+        Widget gridWidget = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: List.generate(rows, (r) {
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: List.generate(cols, (c) {
+                final cell = widget.grid[r][c];
+                final pt = GridPoint(r, c);
+                Color? bracketColor;
+                if (widget.lastMoveP1.contains(pt)) {
+                  bracketColor = MsnPalette.p1Blue;
+                } else if (widget.lastMoveP2.contains(pt)) {
+                  bracketColor = MsnPalette.p2Red;
+                }
+                final inPreview = _isInBombPreview(r, c);
+                final isPreviewCenter = _bombPreviewCenter == pt;
+
+                return _MsnCellTile(
+                  cell: cell,
+                  size: cellSize,
+                  bracketColor: bracketColor,
+                  inBombPreview: inPreview,
+                  isBombPreviewCenter: isPreviewCenter,
+                  onTap: widget.bombTargeting
+                      ? null
+                      : () => widget.onCellTap(r, c),
+                );
+              }),
+            );
+          }),
+        );
+
+        // En modo Bomba 5x5: mantener presionado y arrastrar muestra la vista previa
+        // de las 25 casillas afectadas; soltar detona (arrastrar fuera cancela).
+        if (widget.bombTargeting) {
+          gridWidget = Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (event) {
+              final pt = _pointFromOffset(
+                event.localPosition,
+                cellSize,
+                rows,
+                cols,
+              );
+              if (pt != null) {
+                HapticFeedback.selectionClick();
+              }
+              setState(() => _bombPreviewCenter = pt);
+            },
+            onPointerMove: (event) {
+              final pt = _pointFromOffset(
+                event.localPosition,
+                cellSize,
+                rows,
+                cols,
+              );
+              if (pt != _bombPreviewCenter) {
+                if (pt != null) HapticFeedback.selectionClick();
+                setState(() => _bombPreviewCenter = pt);
+              }
+            },
+            onPointerUp: (event) {
+              final target = _bombPreviewCenter;
+              setState(() => _bombPreviewCenter = null);
+              if (target != null) {
+                widget.onCellTap(target.row, target.col);
+              }
+            },
+            onPointerCancel: (_) {
+              setState(() => _bombPreviewCenter = null);
+            },
+            child: gridWidget,
+          );
+        }
+
         final board = Container(
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
             color: const Color(0xFF1A2029),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: bombTargeting
+              color: widget.bombTargeting
                   ? MsnPalette.bombGold
                   : const Color(0xFF4B5563),
-              width: bombTargeting ? 2.5 : 2.0,
+              width: widget.bombTargeting ? 2.5 : 2.0,
             ),
             boxShadow: const [
               BoxShadow(
@@ -122,33 +236,12 @@ class MsnFlagsBoardWidget extends StatelessWidget {
               ),
             ],
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: List.generate(rows, (r) {
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: List.generate(cols, (c) {
-                  final cell = grid[r][c];
-                  final pt = GridPoint(r, c);
-                  Color? bracketColor;
-                  if (lastMoveP1.contains(pt)) {
-                    bracketColor = MsnPalette.p1Blue;
-                  } else if (lastMoveP2.contains(pt)) {
-                    bracketColor = MsnPalette.p2Red;
-                  }
-                  return _MsnCellTile(
-                    cell: cell,
-                    size: cellSize,
-                    bracketColor: bracketColor,
-                    onTap: () => onCellTap(r, c),
-                  );
-                }),
-              );
-            }),
-          ),
+          child: gridWidget,
         );
 
         return InteractiveViewer(
+          panEnabled: !widget.bombTargeting,
+          scaleEnabled: !widget.bombTargeting,
           minScale: 1.0,
           maxScale: 2.5,
           boundaryMargin: EdgeInsets.zero,
@@ -163,12 +256,16 @@ class _MsnCellTile extends StatelessWidget {
   final Cell cell;
   final double size;
   final Color? bracketColor;
-  final VoidCallback onTap;
+  final bool inBombPreview;
+  final bool isBombPreviewCenter;
+  final VoidCallback? onTap;
 
   const _MsnCellTile({
     required this.cell,
     required this.size,
     required this.bracketColor,
+    required this.inBombPreview,
+    required this.isBombPreviewCenter,
     required this.onTap,
   });
 
@@ -233,7 +330,6 @@ class _MsnCellTile extends StatelessWidget {
             : null,
       );
     } else {
-      // Casilla cerrada azul agua brillante con reflejo diagonal característico de MSN
       final bevel = (size * 0.09).clamp(1.1, 2.2);
       content = Container(
         width: size,
@@ -259,21 +355,53 @@ class _MsnCellTile extends StatelessWidget {
       );
     }
 
-    if (bracketColor != null) {
+    if (bracketColor != null || inBombPreview) {
       content = Stack(
         children: [
           content,
-          Positioned.fill(
-            child: IgnorePointer(
-              child: CustomPaint(
-                painter: _CornerBracketsPainter(color: bracketColor!),
+          if (bracketColor != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _CornerBracketsPainter(color: bracketColor!),
+                ),
               ),
             ),
-          ),
+          if (inBombPreview)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: isBombPreviewCenter
+                        ? const Color(0x99EF4444)
+                        : const Color(0x66FF9800),
+                    border: Border.all(
+                      color: isBombPreviewCenter
+                          ? Colors.white
+                          : const Color(0xFFFFE066),
+                      width: isBombPreviewCenter ? 1.8 : 1.0,
+                    ),
+                  ),
+                  child: isBombPreviewCenter
+                      ? Center(
+                          child: Container(
+                            width: size * 0.34,
+                            height: size * 0.34,
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        )
+                      : null,
+                ),
+              ),
+            ),
         ],
       );
     }
 
+    if (onTap == null) return content;
     return GestureDetector(
       onTap: onTap,
       child: content,
@@ -299,7 +427,6 @@ class _WaterTileGlossPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// Corchetes de esquina [ ] azules o rojos que marcan la última jugada de cada jugador.
 class _CornerBracketsPainter extends CustomPainter {
   final Color color;
 
@@ -318,16 +445,12 @@ class _CornerBracketsPainter extends CustomPainter {
     final w = size.width - pad;
     final h = size.height - pad;
 
-    // Top-left
     canvas.drawLine(const Offset(pad, pad), Offset(pad + len, pad), paint);
     canvas.drawLine(const Offset(pad, pad), Offset(pad, pad + len), paint);
-    // Top-right
     canvas.drawLine(Offset(w - len, pad), Offset(w, pad), paint);
     canvas.drawLine(Offset(w, pad), Offset(w, pad + len), paint);
-    // Bottom-left
     canvas.drawLine(Offset(pad, h - len), Offset(pad, h), paint);
     canvas.drawLine(Offset(pad, h), Offset(pad + len, h), paint);
-    // Bottom-right
     canvas.drawLine(Offset(w - len, h), Offset(w, h), paint);
     canvas.drawLine(Offset(w, h - len), Offset(w, h), paint);
   }
@@ -337,8 +460,183 @@ class _CornerBracketsPainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-/// Bandera rectangular ondeante con mástil negro inclinado y montículo de sombra,
-/// exactamente como las banderas BLUE y RED del Buscaminas de Windows Live Messenger.
+/// Botón clásico de Bomba 5x5 de Windows Live Messenger (BLUE y RED):
+/// - Disponible: fondo brillante azul/naranja con bomba negra esférica y mecha dorada.
+/// - Usada: fondo azul/naranja con X blanca de contorno negro y bomba oscura abajo a la derecha.
+class MsnBombButton extends StatelessWidget {
+  final bool isBlue;
+  final bool hasBombLeft;
+  final bool canActivate;
+  final bool isSelected;
+  final VoidCallback? onTap;
+
+  const MsnBombButton({
+    super.key,
+    required this.isBlue,
+    required this.hasBombLeft,
+    required this.canActivate,
+    required this.isSelected,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bgColors = isBlue
+        ? const [Color(0xFFC8EEFF), Color(0xFF72CAFA), Color(0xFFB5E6FF)]
+        : const [Color(0xFFFFD1A6), Color(0xFFFF7A18), Color(0xFFFFB703)];
+
+    final borderColor = isSelected
+        ? const Color(0xFFFFEE55)
+        : isBlue
+            ? const Color(0xFF0E4A9E)
+            : const Color(0xFF9A280A);
+
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        width: 36,
+        height: 27,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: bgColors,
+          ),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: borderColor,
+            width: isSelected ? 2.2 : 1.6,
+          ),
+          boxShadow: (canActivate || isSelected)
+              ? [
+                  BoxShadow(
+                    color: MsnPalette.bombGold.withValues(alpha: 0.75),
+                    blurRadius: 7,
+                  ),
+                ]
+              : null,
+        ),
+        child: CustomPaint(
+          painter: _MsnBombIconPainter(
+            hasBombLeft: hasBombLeft,
+            dimmed: hasBombLeft && !canActivate && !isSelected,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MsnBombIconPainter extends CustomPainter {
+  final bool hasBombLeft;
+  final bool dimmed;
+
+  const _MsnBombIconPainter({
+    required this.hasBombLeft,
+    required this.dimmed,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // Brillo superior estilo botón glossy MSN
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(2, 1.5, w - 4, h * 0.34),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0x55FFFFFF),
+    );
+
+    if (hasBombLeft) {
+      // Bomba clásica redonda negra con brillo blanco y mecha dorada encendida
+      final center = Offset(w * 0.44, h * 0.58);
+      final radius = h * 0.33;
+
+      // Mecha y chispa amarilla/dorada
+      final fusePath = Path()
+        ..moveTo(center.dx + radius * 0.45, center.dy - radius * 0.72)
+        ..quadraticBezierTo(w * 0.64, h * 0.16, w * 0.76, h * 0.28);
+      canvas.drawPath(
+        fusePath,
+        Paint()
+          ..color = const Color(0xFF4B382A)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round,
+      );
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(w * 0.73, h * 0.27),
+          width: w * 0.24,
+          height: h * 0.24,
+        ),
+        Paint()
+          ..color = dimmed ? const Color(0xFFCA8A04) : const Color(0xFFFACC15),
+      );
+
+      // Tapa pequeña de la mecha
+      canvas.drawRect(
+        Rect.fromCenter(
+          center: Offset(center.dx + radius * 0.32, center.dy - radius * 0.76),
+          width: radius * 0.55,
+          height: radius * 0.38,
+        ),
+        Paint()..color = const Color(0xFF334155),
+      );
+
+      // Cuerpo esférico negro con brillo plateado/blanco
+      final bombPaint = Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.4, -0.4),
+          radius: 0.9,
+          colors: const [
+            Color(0xFFFFFFFF),
+            Color(0xFF6B7280),
+            Color(0xFF0B0F19),
+          ],
+          stops: const [0.0, 0.38, 0.85],
+        ).createShader(Rect.fromCircle(center: center, radius: radius));
+      canvas.drawCircle(center, radius, bombPaint);
+    } else {
+      // Estado USADO: bomba pequeña abajo a la derecha + X blanca con borde negro
+      final miniCenter = Offset(w * 0.66, h * 0.66);
+      final miniR = h * 0.24;
+      canvas.drawCircle(
+        miniCenter,
+        miniR,
+        Paint()
+          ..shader = const RadialGradient(
+            center: Alignment(-0.35, -0.35),
+            colors: [Color(0xFFCBD5E1), Color(0xFF111827)],
+          ).createShader(Rect.fromCircle(center: miniCenter, radius: miniR)),
+      );
+
+      final xRect = Rect.fromLTRB(w * 0.16, h * 0.18, w * 0.56, h * 0.76);
+      final outlinePaint = Paint()
+        ..color = const Color(0xFF111827)
+        ..strokeWidth = 5.4
+        ..strokeCap = StrokeCap.round;
+      final fillPaint = Paint()
+        ..color = Colors.white
+        ..strokeWidth = 2.8
+        ..strokeCap = StrokeCap.round;
+
+      canvas.drawLine(xRect.topLeft, xRect.bottomRight, outlinePaint);
+      canvas.drawLine(xRect.topRight, xRect.bottomLeft, outlinePaint);
+      canvas.drawLine(xRect.topLeft, xRect.bottomRight, fillPaint);
+      canvas.drawLine(xRect.topRight, xRect.bottomLeft, fillPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MsnBombIconPainter oldDelegate) =>
+      oldDelegate.hasBombLeft != hasBombLeft || oldDelegate.dimmed != dimmed;
+}
+
 class MsnWavingFlagPainter extends CustomPainter {
   final Color primary;
   final Color highlight;
@@ -355,13 +653,11 @@ class MsnWavingFlagPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // Montículo negro en la base
     canvas.drawOval(
       Rect.fromLTRB(w * 0.18, h * 0.72, w * 0.82, h * 0.92),
       Paint()..color = const Color(0xFF111827),
     );
 
-    // Mástil negro ligeramente inclinado
     final poleTop = Offset(w * 0.30, h * 0.16);
     final poleBottom = Offset(w * 0.44, h * 0.80);
     canvas.drawLine(
@@ -373,7 +669,6 @@ class MsnWavingFlagPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    // Paño rectangular ondeante hacia la derecha
     final flagPath = Path()
       ..moveTo(poleTop.dx, poleTop.dy)
       ..quadraticBezierTo(w * 0.56, h * 0.08, w * 0.82, h * 0.18)
@@ -390,7 +685,6 @@ class MsnWavingFlagPainter extends CustomPainter {
 
     canvas.drawPath(flagPath, fillPaint);
 
-    // Borde oscuro nítido alrededor de la bandera
     canvas.drawPath(
       flagPath,
       Paint()
@@ -399,7 +693,6 @@ class MsnWavingFlagPainter extends CustomPainter {
         ..strokeWidth = (w * 0.05).clamp(0.8, 1.4),
     );
 
-    // Pequeño reflejo blanco en el paño
     canvas.drawLine(
       Offset(w * 0.42, h * 0.25),
       Offset(w * 0.68, h * 0.24),
@@ -415,7 +708,6 @@ class MsnWavingFlagPainter extends CustomPainter {
       oldDelegate.primary != primary;
 }
 
-/// Silueta clásica del muñeco "Buddy" de Windows Live Messenger (blanco/azul o naranja).
 class MsnBuddyIcon extends StatelessWidget {
   final Color fill;
   final Color border;

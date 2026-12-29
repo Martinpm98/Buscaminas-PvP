@@ -124,6 +124,36 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
     _applyMove(row, col, useBomb: useBomb, fromRemote: false);
   }
 
+  void _handleBombButtonTap(PlayerSide side) {
+    if (side != _localSide || _aiThinking || _engine.isGameOver) return;
+    if (!_engine.hasBombLeft(side)) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 2),
+            content: Text('Ya usaste tu Bomba 5×5 en esta partida.'),
+          ),
+        );
+      return;
+    }
+    if (!_engine.canUseBomb(side)) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 2),
+            content: Text(
+              'La Bomba 5×5 se habilita en tu turno únicamente cuando vas perdiendo.',
+            ),
+          ),
+        );
+      return;
+    }
+    HapticFeedback.selectionClick();
+    setState(() => _bombTargeting = !_bombTargeting);
+  }
+
   void _applyMove(
     int row,
     int col, {
@@ -394,8 +424,7 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
                       canActivateBomb: _localSide == PlayerSide.player1 && canBomb,
                       bombSelected:
                           _localSide == PlayerSide.player1 && _bombTargeting,
-                      onBombTap: () =>
-                          setState(() => _bombTargeting = !_bombTargeting),
+                      onBombTap: () => _handleBombButtonTap(PlayerSide.player1),
                     ),
                   ),
                   Padding(
@@ -414,8 +443,7 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
                       canActivateBomb: _localSide == PlayerSide.player2 && canBomb,
                       bombSelected:
                           _localSide == PlayerSide.player2 && _bombTargeting,
-                      onBombTap: () =>
-                          setState(() => _bombTargeting = !_bombTargeting),
+                      onBombTap: () => _handleBombButtonTap(PlayerSide.player2),
                     ),
                   ),
                 ],
@@ -443,13 +471,15 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
                 ),
                 child: Text(
                   _bombTargeting
-                      ? '💣 Modo Bomba 5×5 activo · Toca una casilla del tablero'
+                      ? '💣 Mantén presionado y arrastra para apuntar (suelta para detonar)'
                       : _aiThinking
                           ? 'Tu rival está haciendo una jugada...'
                           : _isMyTurn
                               ? (_engine.currentStreak > 0
                                   ? '¡Mina encontrada! Racha ×${_engine.currentStreak} · Vuelves a jugar'
-                                  : 'Tu turno · Encuentra una mina (Meta: 26)')
+                                  : canBomb
+                                      ? 'Tu turno · ¡Bomba 5×5 lista! Toca tu bomba para usarla'
+                                      : 'Tu turno · Encuentra una mina (Meta: 26)')
                               : 'Tu rival está haciendo una jugada...',
                   textAlign: TextAlign.center,
                   maxLines: 1,
@@ -677,48 +707,13 @@ class _MsnTeamPanel extends StatelessWidget {
                     ),
                   ),
                 ),
-                // Botón de Bomba 5x5 (activo si vas perdiendo; tachado con X si ya se usó)
-                GestureDetector(
-                  onTap: canActivateBomb ? onBombTap : null,
-                  child: Container(
-                    width: 26,
-                    height: 22,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: bombSelected
-                          ? MsnPalette.bombGold
-                          : canActivateBomb
-                              ? const Color(0xFFFFF3C4)
-                              : const Color(0xFFE2E8F0),
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(
-                        color: bombSelected
-                            ? MsnPalette.p2Red
-                            : canActivateBomb
-                                ? MsnPalette.bombGold
-                                : const Color(0xFF94A3B8),
-                        width: 1.3,
-                      ),
-                    ),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Icon(
-                          Icons.crisis_alert_rounded,
-                          size: 16,
-                          color: hasBombLeft
-                              ? const Color(0xFF111827)
-                              : const Color(0xFF94A3B8),
-                        ),
-                        if (!hasBombLeft)
-                          const Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: MsnPalette.p2Red,
-                          ),
-                      ],
-                    ),
-                  ),
+                // Botón clásico de Bomba 5x5 estilo Windows Live Messenger
+                MsnBombButton(
+                  isBlue: isBlue,
+                  hasBombLeft: hasBombLeft,
+                  canActivate: canActivateBomb,
+                  isSelected: bombSelected,
+                  onTap: onBombTap,
                 ),
               ],
             ),
