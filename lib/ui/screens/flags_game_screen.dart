@@ -41,6 +41,7 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
   bool _bombTargeting = false;
   bool _aiThinking = false;
   bool _opponentDisconnected = false;
+  String _localPlayerName = 'Jugador';
 
   StreamSubscription<Map<String, dynamic>>? _msgSub;
   StreamSubscription<bool>? _connSub;
@@ -52,28 +53,75 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
 
   bool get _isMyTurn => !_engine.isGameOver && _engine.currentTurn == _localSide;
 
-  String get _p1Name {
-    if (widget.transport == null) return 'Tú';
-    return widget.transport!.isHost ? 'Tú' : widget.transport!.opponentName;
+  bool get _hasCustomLocalName {
+    final trimmed = _localPlayerName.trim();
+    return trimmed.isNotEmpty && trimmed.toLowerCase() != 'jugador';
   }
 
-  String get _p2Name {
+  String get _p1Header {
+    if (_localSide == PlayerSide.player1) {
+      return _hasCustomLocalName ? _localPlayerName : 'BLUE';
+    }
+    final opp = widget.transport?.opponentName.trim() ?? '';
+    if (opp.isNotEmpty &&
+        opp.toLowerCase() != 'jugador' &&
+        opp != 'Rival Local' &&
+        opp != 'Rival Online') {
+      return opp;
+    }
+    return 'BLUE';
+  }
+
+  String get _p1SubLabel {
+    if (_localSide == PlayerSide.player1) {
+      return _hasCustomLocalName ? 'BLUE' : 'Tú';
+    }
+    return 'BLUE';
+  }
+
+  String get _p2Header {
+    if (_localSide == PlayerSide.player2) {
+      return _hasCustomLocalName ? _localPlayerName : 'RED';
+    }
     if (widget.transport == null) {
       return 'IA (${widget.aiDifficulty?.label ?? 'Media'})';
     }
-    return widget.transport!.isHost ? widget.transport!.opponentName : 'Tú';
+    final opp = widget.transport!.opponentName.trim();
+    if (opp.isNotEmpty &&
+        opp.toLowerCase() != 'jugador' &&
+        opp != 'Rival Local' &&
+        opp != 'Rival Online') {
+      return opp;
+    }
+    return 'RED';
+  }
+
+  String get _p2SubLabel {
+    if (_localSide == PlayerSide.player2) {
+      return _hasCustomLocalName ? 'RED' : 'Tú';
+    }
+    return 'RED';
   }
 
   @override
   void initState() {
     super.initState();
     _initMatch(widget.initialSeed);
+    _loadLocalName();
     _listenTransport();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         maybeShowModeRules(context, widget.services.prefs, GameMode.pvpFlags);
       }
     });
+  }
+
+  Future<void> _loadLocalName() async {
+    final pgName = widget.services.playGames.playerName;
+    final stored = await widget.services.prefs.getPlayerName();
+    final resolved =
+        (pgName != null && pgName.trim().isNotEmpty) ? pgName.trim() : stored;
+    if (mounted) setState(() => _localPlayerName = resolved);
   }
 
   void _initMatch(int? seed) {
@@ -290,7 +338,8 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'BLUE ${_engine.scoreP1}  —  ${_engine.scoreP2} RED',
+              '$_p1Header ${_engine.scoreP1}  —  ${_engine.scoreP2} $_p2Header',
+              textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
@@ -420,8 +469,8 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
                     children: [
                       Expanded(
                         child: _MsnTeamPanel(
-                          teamLabel: 'BLUE',
-                          playerName: _p1Name,
+                          teamLabel: _p1Header,
+                          playerName: _p1SubLabel,
                           score: _engine.scoreP1,
                           isBlue: true,
                           isActive: _engine.currentTurn == PlayerSide.player1 &&
@@ -454,8 +503,8 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
                       ),
                       Expanded(
                         child: _MsnTeamPanel(
-                          teamLabel: 'RED',
-                          playerName: _p2Name,
+                          teamLabel: _p2Header,
+                          playerName: _p2SubLabel,
                           score: _engine.scoreP2,
                           isBlue: false,
                           isActive: _engine.currentTurn == PlayerSide.player2 &&
@@ -681,10 +730,12 @@ class _MsnTeamPanel extends StatelessWidget {
                   children: [
                     Text(
                       teamLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w900,
-                        letterSpacing: 0.6,
+                        letterSpacing: 0.2,
                         color: titleColor,
                       ),
                     ),
