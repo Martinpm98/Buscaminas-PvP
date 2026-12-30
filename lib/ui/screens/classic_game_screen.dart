@@ -214,6 +214,15 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
     _syncAfterMove();
   }
 
+  void _onCellLongPress(int row, int col) {
+    if (_matchEnded) return;
+    if (_engine.toggleFlag(row, col)) {
+      HapticFeedback.mediumImpact();
+      widget.services.sound.playMineFlag();
+      setState(() {});
+    }
+  }
+
   void _syncAfterMove() {
     if (_isPvp && widget.transport != null) {
       widget.transport!.send(
@@ -520,7 +529,9 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
             child: MinesweeperBoardWidget(
               grid: _engine.grid,
               isFlagsMode: false,
+              flagInputMode: _flagMode,
               onCellTap: _onCellTap,
+              onCellLongPress: _onCellLongPress,
             ),
           ),
           AdBannerWidget(adService: widget.services.ads),

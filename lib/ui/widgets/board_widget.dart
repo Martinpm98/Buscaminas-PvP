@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -8,23 +9,29 @@ import '../../core/models/cell.dart';
 import '../../core/models/game_mode.dart';
 
 /// Tablero interactivo para Solitario y PvP Clásico:
-/// - Vista previa 3x3 de casillas cercanas al mantener presionada una casilla;
-///   al soltar ejecuta el mismo efecto que un toque normal, y al arrastrar se cancela.
-/// - Animación de explosión con onda expansiva y destello en cada mina detonada (estilo Windows 7).
+/// - Casilla cerrada en modo Abrir: toque rápido abre; mantener presionado (>= 360ms)
+///   coloca o quita una bandera; arrastrar cancela sin hacer nada.
+/// - Número abierto (o modo Bandera): mantener presionado muestra vista previa 3x3
+///   de las casillas cercanas; soltar ejecuta el toque normal (chord/bandera) y arrastrar cancela.
+/// - Animación de explosión en cadena estilo Windows 7 al detonar minas.
 class MinesweeperBoardWidget extends StatefulWidget {
   final List<List<Cell>> grid;
   final bool isFlagsMode;
+  final bool flagInputMode;
   final bool bombTargeting;
   final Set<GridPoint> highlightedCells;
   final void Function(int row, int col) onCellTap;
+  final void Function(int row, int col)? onCellLongPress;
 
   const MinesweeperBoardWidget({
     super.key,
     required this.grid,
     required this.isFlagsMode,
+    this.flagInputMode = false,
     this.bombTargeting = false,
     this.highlightedCells = const {},
     required this.onCellTap,
+    this.onCellLongPress,
   });
 
   @override
@@ -36,6 +43,19 @@ class _MinesweeperBoardWidgetState extends State<MinesweeperBoardWidget> {
   GridPoint? _holdCell;
   Offset? _holdStartGlobal;
   bool _holdCancelled = false;
+  bool _longPressTriggered = false;
+  Timer? _longPressTimer;
+
+  @override
+  void dispose() {
+    _longPressTimer?.cancel();
+    super.dispose();
+  }
+
+  void _cancelHold() {
+    _longPressTimer?.cancel();
+    _longPressTimer = null;
+  }
 
   GridPoint? _pointFromLocal(
     Offset local,
@@ -85,7 +105,7 @@ class _MinesweeperBoardWidgetState extends State<MinesweeperBoardWidget> {
           onPointerDown: (e) {
             _activePointers.add(e.pointer);
             if (_activePointers.length > 1) {
-              // Pellizco/zoom con dos dedos cancela la vista previa
+              _cancelHold();
               setState(() {
                 _holdCell = null;
                 _holdCancelled = true;
@@ -93,17 +113,34 @@ class _MinesweeperBoardWidgetState extends State<MinesweeperBoardWidget> {
               return;
             }
             final pt = _pointFromLocal(e.localPosition, cellSize, rows, cols);
+            _cancelHold();
             setState(() {
               _holdCell = pt;
               _holdStartGlobal = e.position;
               _holdCancelled = false;
+              _longPressTriggered = false;
             });
+
+            // En Solitario / PvP Clásico (modo Abrir): mantener presionada una casilla cerrada
+            // coloca o quita bandera tras 360 ms sin abrirla.
+            if (pt != null &&
+                !widget.isFlagsMode &&
+                !widget.flagInputMode &&
+                widget.onCellLongPress != null &&
+                !widget.grid[pt.row][pt.col].isRevealed) {
+              _longPressTimer = Timer(const Duration(milliseconds: 360), () {
+                if (!mounted || _holdCancelled || _holdCell != pt) return;
+                _longPressTriggered = true;
+                widget.onCellLongPress!(pt.row, pt.col);
+                setState(() => _holdCell = null);
+              });
+            }
           },
           onPointerMove: (e) {
             if (_holdCell == null || _holdStartGlobal == null) return;
             final dist = (e.position - _holdStartGlobal!).distance;
             if (dist > cellSize * 0.72) {
-              // Arrastrar después de presionar cancela la acción limpiamente
+              _cancelHold();
               HapticFeedback.selectionClick();
               setState(() {
                 _holdCell = null;
@@ -113,23 +150,28 @@ class _MinesweeperBoardWidgetState extends State<MinesweeperBoardWidget> {
           },
           onPointerUp: (e) {
             _activePointers.remove(e.pointer);
+            _cancelHold();
             final target = _holdCell;
             final cancelled = _holdCancelled;
+            final didLongPress = _longPressTriggered;
             setState(() {
               _holdCell = null;
               _holdStartGlobal = null;
               _holdCancelled = false;
+              _longPressTriggered = false;
             });
-            if (!cancelled && target != null) {
+            if (!cancelled && !didLongPress && target != null) {
               widget.onCellTap(target.row, target.col);
             }
           },
           onPointerCancel: (e) {
             _activePointers.remove(e.pointer);
+            _cancelHold();
             setState(() {
               _holdCell = null;
               _holdStartGlobal = null;
               _holdCancelled = true;
+              _longPressTriggered = false;
             });
           },
           child: Column(
