@@ -78,6 +78,12 @@ class _MinesweeperBoardWidgetState extends State<MinesweeperBoardWidget> {
   bool _isNeighborPreview(int r, int c) {
     final center = _holdCell;
     if (center == null) return false;
+    final centerCell = widget.grid[center.row][center.col];
+    if (!centerCell.isRevealed ||
+        centerCell.hasMine ||
+        centerCell.adjacentMines == 0) {
+      return false;
+    }
     return (r - center.row).abs() <= 1 && (c - center.col).abs() <= 1;
   }
 
