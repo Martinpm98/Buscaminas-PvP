@@ -1,18 +1,22 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:games_services/games_services.dart';
 
 import '../../core/models/achievement.dart';
 import '../../core/storage/preferences_service.dart';
 
-/// Integración con Google Play Games Services v2:
-/// - Inicio de sesión automático / manual.
+/// Integración con Google Play Games Services v2 y perfil de usuario:
+/// - Inicio de sesión automático / manual y carga de foto de perfil de Google.
+/// - Selección de avatar predeterminado (o foto de Google / ícono por defecto).
 /// - Desbloqueo de logros sincronizados localmente y en Google Play Games.
-/// - Apertura de la interfaz oficial de logros de Google Play Games.
 class PlayGamesService extends ChangeNotifier {
   final PreferencesService _prefs;
 
   bool _isSignedIn = false;
   String? _playerName;
+  Uint8List? _playerPhotoBytes;
+  String? _selectedAvatarId;
   Set<String> _unlockedLocalIds = {};
   String? _lastError;
 
@@ -20,14 +24,23 @@ class PlayGamesService extends ChangeNotifier {
 
   bool get isSignedIn => _isSignedIn;
   String? get playerName => _playerName;
+  Uint8List? get playerPhotoBytes => _playerPhotoBytes;
+  String? get selectedAvatarId => _selectedAvatarId;
   Set<String> get unlockedIds => Set.unmodifiable(_unlockedLocalIds);
   String? get lastError => _lastError;
 
   Future<void> init() async {
     _unlockedLocalIds = await _prefs.getUnlockedAchievements();
+    _selectedAvatarId = await _prefs.getSelectedAvatarId();
     notifyListeners();
     // Intento silencioso al iniciar (no bloquea si aún no hay IDs reales de Play Console).
     await signIn(silent: true);
+  }
+
+  Future<void> setSelectedAvatar(String? avatarId) async {
+    _selectedAvatarId = avatarId;
+    await _prefs.setSelectedAvatarId(avatarId);
+    notifyListeners();
   }
 
   Future<bool> signIn({bool silent = false}) async {
@@ -41,6 +54,7 @@ class PlayGamesService extends ChangeNotifier {
           _playerName = name;
           await _prefs.setPlayerName(name);
         }
+        await _loadPlayerPhoto();
       }
       notifyListeners();
       return _isSignedIn;
@@ -48,10 +62,23 @@ class PlayGamesService extends ChangeNotifier {
       _isSignedIn = false;
       if (!silent) {
         _lastError =
-            'No se pudo iniciar sesión en Google Play Games. Verifica tu configuración en Play Console.';
+            'No se pudo vincular con Google Play Games. Verifica tu configuración en Play Console.';
       }
       notifyListeners();
       return false;
+    }
+  }
+
+  Future<void> _loadPlayerPhoto() async {
+    try {
+      String? b64 = await GamesServices.getPlayerHiResImage();
+      b64 ??= await GamesServices.getPlayerIconImage();
+      if (b64 != null && b64.isNotEmpty) {
+        final cleaned = b64.replaceAll(RegExp(r'\s+'), '');
+        _playerPhotoBytes = base64Decode(cleaned);
+      }
+    } catch (_) {
+      // Si no se puede decodificar la imagen, mantener fallback
     }
   }
 

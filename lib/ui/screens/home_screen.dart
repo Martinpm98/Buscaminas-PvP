@@ -4,8 +4,10 @@ import '../../app/app_services.dart';
 import '../../app/theme.dart';
 import '../../core/models/achievement.dart';
 import '../../core/models/game_mode.dart';
+import '../../core/models/player_avatar.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../widgets/msn_flags_board.dart';
+import '../widgets/profile_sheet.dart';
 import 'achievements_screen.dart';
 import 'mode_setup_screen.dart';
 
@@ -32,35 +34,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() => _playerName = name);
   }
 
-  Future<void> _editPlayerName() async {
-    final controller = TextEditingController(text: _playerName);
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: const Text('Nombre de jugador'),
-        content: TextField(
-          controller: controller,
-          maxLength: 18,
-          decoration: const InputDecoration(
-            hintText: 'Tu apodo para partidas PvP',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await widget.services.prefs.setPlayerName(controller.text);
-              await _loadPlayerName();
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
+  void _openProfileSheet() {
+    showPlayerProfileSheet(
+      context,
+      widget.services,
+      currentName: _playerName,
+      onNameUpdated: _loadPlayerName,
     );
   }
 
@@ -97,7 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              // Encabezado compacto con ícono clásico de bandera azul
+                              // Encabezado con ícono de app y botón de usuario/perfil + Play Games
                               Row(
                                 children: [
                                   Container(
@@ -127,12 +106,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
                                   ),
                                   const SizedBox(width: 10),
-                                  const Expanded(
+                                  Expanded(
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
+                                        const Text(
                                           'Buscaminas PvP',
                                           style: TextStyle(
                                             fontSize: 21,
@@ -141,8 +120,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                           ),
                                         ),
                                         Text(
-                                          'Flags · Clásico · Solitario',
-                                          style: TextStyle(
+                                          'Hola, $_playerName',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
                                             fontSize: 12,
                                             color: Colors.white60,
                                           ),
@@ -150,77 +131,73 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ],
                                     ),
                                   ),
-                                  IconButton(
-                                    tooltip: 'Cambiar nombre',
-                                    icon: const Icon(
-                                      Icons.person_outline_rounded,
-                                    ),
-                                    onPressed: _editPlayerName,
+                                  // Botón de usuario con foto de Google / avatar predeterminado / ícono por defecto
+                                  ListenableBuilder(
+                                    listenable: widget.services.playGames,
+                                    builder: (context, _) {
+                                      final pg = widget.services.playGames;
+                                      return Tooltip(
+                                        message: 'Perfil y Play Games',
+                                        child: InkWell(
+                                          onTap: _openProfileSheet,
+                                          borderRadius:
+                                              BorderRadius.circular(24),
+                                          child: Stack(
+                                            clipBehavior: Clip.none,
+                                            children: [
+                                              PlayerAvatarWidget(
+                                                selectedAvatarId:
+                                                    pg.selectedAvatarId,
+                                                googlePhotoBytes:
+                                                    pg.playerPhotoBytes,
+                                                size: 40,
+                                                borderColor: pg.isSignedIn
+                                                    ? AppColors.accentGreen
+                                                    : AppColors.border,
+                                                fallback: Container(
+                                                  width: 40,
+                                                  height: 40,
+                                                  decoration: BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    color: AppColors.surface,
+                                                    border: Border.all(
+                                                      color: AppColors.border,
+                                                    ),
+                                                  ),
+                                                  child: const Icon(
+                                                    Icons
+                                                        .person_outline_rounded,
+                                                    size: 22,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (pg.isSignedIn)
+                                                Positioned(
+                                                  right: -1,
+                                                  bottom: -1,
+                                                  child: Container(
+                                                    width: 13,
+                                                    height: 13,
+                                                    decoration: BoxDecoration(
+                                                      color:
+                                                          AppColors.accentGreen,
+                                                      shape: BoxShape.circle,
+                                                      border: Border.all(
+                                                        color: AppColors.bg,
+                                                        width: 2,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 10),
-                              // Barra compacta de Google Play Games
-                              ListenableBuilder(
-                                listenable: widget.services.playGames,
-                                builder: (context, _) {
-                                  final pg = widget.services.playGames;
-                                  return Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.surface,
-                                      borderRadius: BorderRadius.circular(12),
-                                      border:
-                                          Border.all(color: AppColors.border),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.sports_esports_rounded,
-                                          size: 20,
-                                          color: pg.isSignedIn
-                                              ? AppColors.accentGreen
-                                              : Colors.white54,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            pg.isSignedIn
-                                                ? 'Play Games: ${pg.playerName ?? _playerName}'
-                                                : 'Jugador: $_playerName',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w600,
-                                              fontSize: 12.5,
-                                            ),
-                                          ),
-                                        ),
-                                        if (!pg.isSignedIn)
-                                          TextButton(
-                                            style: TextButton.styleFrom(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                              ),
-                                            ),
-                                            onPressed: () => pg.signIn(),
-                                            child: const Text(
-                                              'Play Games',
-                                              style: TextStyle(fontSize: 12),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  );
-                                },
-                              ),
-                              const SizedBox(height: 14),
+                              const SizedBox(height: 18),
                               const Text(
                                 'Modos de juego',
                                 style: TextStyle(
@@ -229,7 +206,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   color: Colors.white70,
                                 ),
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 10),
                               // Cuadrícula 2 columnas para los modos PvP (sin necesidad de scroll)
                               Row(
                                 children: [
@@ -255,7 +232,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 12),
                               // Tarjeta compacta horizontal para Solitario
                               _CompactHorizontalCard(
                                 title: GameMode.solo.title,
@@ -264,7 +241,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 accent: AppColors.accentGreen,
                                 onTap: () => _openMode(GameMode.solo),
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 12),
                               // Sección de Logros siempre visible sin hacer scroll
                               ListenableBuilder(
                                 listenable: widget.services.playGames,

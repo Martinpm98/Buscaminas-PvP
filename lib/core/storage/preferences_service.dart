@@ -11,6 +11,7 @@ class PreferencesService {
   static const _unlockedAchievementsKey = 'unlocked_achievements';
   static const _playerNameKey = 'player_name';
   static const _soundEnabledKey = 'sound_enabled';
+  static const _selectedAvatarKey = 'selected_avatar_id';
 
   SharedPreferences? _prefs;
 
@@ -85,5 +86,19 @@ class PreferencesService {
   Future<void> setSoundEnabled(bool enabled) async {
     final prefs = await _ensurePrefs();
     await prefs.setBool(_soundEnabledKey, enabled);
+  }
+
+  Future<String?> getSelectedAvatarId() async {
+    final prefs = await _ensurePrefs();
+    return prefs.getString(_selectedAvatarKey);
+  }
+
+  Future<void> setSelectedAvatarId(String? avatarId) async {
+    final prefs = await _ensurePrefs();
+    if (avatarId == null || avatarId.isEmpty) {
+      await prefs.remove(_selectedAvatarKey);
+    } else {
+      await prefs.setString(_selectedAvatarKey, avatarId);
+    }
   }
 }

@@ -9,6 +9,7 @@ import '../../core/ai/flags_ai.dart';
 import '../../core/engine/flags_engine.dart';
 import '../../core/models/achievement.dart';
 import '../../core/models/game_mode.dart';
+import '../../core/models/player_avatar.dart';
 import '../../services/multiplayer/multiplayer_transport.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../widgets/msn_flags_board.dart';
@@ -410,43 +411,78 @@ class _FlagsGameScreenState extends State<FlagsGameScreen> {
             // Panel superior estilo Windows Live Messenger (BLUE ★ 51 ★ RED)
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _MsnTeamPanel(
-                      teamLabel: 'BLUE',
-                      playerName: _p1Name,
-                      score: _engine.scoreP1,
-                      isBlue: true,
-                      isActive: _engine.currentTurn == PlayerSide.player1 &&
-                          !_engine.isGameOver,
-                      hasBombLeft: _engine.hasBombLeft(PlayerSide.player1),
-                      canActivateBomb: _localSide == PlayerSide.player1 && canBomb,
-                      bombSelected:
-                          _localSide == PlayerSide.player1 && _bombTargeting,
-                      onBombTap: () => _handleBombButtonTap(PlayerSide.player1),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: _MsnCenterMineBadge(remaining: _engine.remainingMines),
-                  ),
-                  Expanded(
-                    child: _MsnTeamPanel(
-                      teamLabel: 'RED',
-                      playerName: _p2Name,
-                      score: _engine.scoreP2,
-                      isBlue: false,
-                      isActive: _engine.currentTurn == PlayerSide.player2 &&
-                          !_engine.isGameOver,
-                      hasBombLeft: _engine.hasBombLeft(PlayerSide.player2),
-                      canActivateBomb: _localSide == PlayerSide.player2 && canBomb,
-                      bombSelected:
-                          _localSide == PlayerSide.player2 && _bombTargeting,
-                      onBombTap: () => _handleBombButtonTap(PlayerSide.player2),
-                    ),
-                  ),
-                ],
+              child: ListenableBuilder(
+                listenable: widget.services.playGames,
+                builder: (context, _) {
+                  final pg = widget.services.playGames;
+                  final localIsP1 = _localSide == PlayerSide.player1;
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: _MsnTeamPanel(
+                          teamLabel: 'BLUE',
+                          playerName: _p1Name,
+                          score: _engine.scoreP1,
+                          isBlue: true,
+                          isActive: _engine.currentTurn == PlayerSide.player1 &&
+                              !_engine.isGameOver,
+                          hasBombLeft: _engine.hasBombLeft(PlayerSide.player1),
+                          canActivateBomb: localIsP1 && canBomb,
+                          bombSelected: localIsP1 && _bombTargeting,
+                          onBombTap: () =>
+                              _handleBombButtonTap(PlayerSide.player1),
+                          avatarWidget: localIsP1
+                              ? PlayerAvatarWidget(
+                                  selectedAvatarId: pg.selectedAvatarId,
+                                  googlePhotoBytes: pg.playerPhotoBytes,
+                                  size: 26,
+                                  borderColor: const Color(0xFF1D4ED8),
+                                  fallback: const MsnBuddyIcon(
+                                    size: 24,
+                                    fill: Color(0xFFF3F8FF),
+                                    border: Color(0xFF1D4ED8),
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: _MsnCenterMineBadge(
+                          remaining: _engine.remainingMines,
+                        ),
+                      ),
+                      Expanded(
+                        child: _MsnTeamPanel(
+                          teamLabel: 'RED',
+                          playerName: _p2Name,
+                          score: _engine.scoreP2,
+                          isBlue: false,
+                          isActive: _engine.currentTurn == PlayerSide.player2 &&
+                              !_engine.isGameOver,
+                          hasBombLeft: _engine.hasBombLeft(PlayerSide.player2),
+                          canActivateBomb: !localIsP1 && canBomb,
+                          bombSelected: !localIsP1 && _bombTargeting,
+                          onBombTap: () =>
+                              _handleBombButtonTap(PlayerSide.player2),
+                          avatarWidget: !localIsP1
+                              ? PlayerAvatarWidget(
+                                  selectedAvatarId: pg.selectedAvatarId,
+                                  googlePhotoBytes: pg.playerPhotoBytes,
+                                  size: 26,
+                                  borderColor: const Color(0xFF9A3412),
+                                  fallback: const MsnBuddyIcon(
+                                    size: 24,
+                                    fill: Color(0xFFFFC107),
+                                    border: Color(0xFF9A3412),
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
             // Barra de estado de turno compacta
@@ -576,6 +612,7 @@ class _MsnTeamPanel extends StatelessWidget {
   final bool canActivateBomb;
   final bool bombSelected;
   final VoidCallback onBombTap;
+  final Widget? avatarWidget;
 
   const _MsnTeamPanel({
     required this.teamLabel,
@@ -587,6 +624,7 @@ class _MsnTeamPanel extends StatelessWidget {
     required this.canActivateBomb,
     required this.bombSelected,
     required this.onBombTap,
+    this.avatarWidget,
   });
 
   @override
@@ -623,14 +661,19 @@ class _MsnTeamPanel extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Encabezado BLUE / RED + Buddy + nombre
+          // Encabezado BLUE / RED + Avatar/Foto de Google o Buddy clásico + nombre
           Row(
             children: [
-              MsnBuddyIcon(
-                size: 22,
-                fill: isBlue ? const Color(0xFFF3F8FF) : const Color(0xFFFFC107),
-                border: isBlue ? const Color(0xFF1D4ED8) : const Color(0xFF9A3412),
-              ),
+              avatarWidget ??
+                  MsnBuddyIcon(
+                    size: 24,
+                    fill: isBlue
+                        ? const Color(0xFFF3F8FF)
+                        : const Color(0xFFFFC107),
+                    border: isBlue
+                        ? const Color(0xFF1D4ED8)
+                        : const Color(0xFF9A3412),
+                  ),
               const SizedBox(width: 5),
               Expanded(
                 child: Column(
