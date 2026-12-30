@@ -44,17 +44,22 @@ class _MinesweeperBoardWidgetState extends State<MinesweeperBoardWidget> {
   Offset? _holdStartGlobal;
   bool _holdCancelled = false;
   bool _longPressTriggered = false;
+  bool _showHoldPreview = false;
   Timer? _longPressTimer;
+  Timer? _previewTimer;
 
   @override
   void dispose() {
     _longPressTimer?.cancel();
+    _previewTimer?.cancel();
     super.dispose();
   }
 
   void _cancelHold() {
     _longPressTimer?.cancel();
     _longPressTimer = null;
+    _previewTimer?.cancel();
+    _previewTimer = null;
   }
 
   GridPoint? _pointFromLocal(
@@ -77,7 +82,7 @@ class _MinesweeperBoardWidgetState extends State<MinesweeperBoardWidget> {
 
   bool _isNeighborPreview(int r, int c) {
     final center = _holdCell;
-    if (center == null) return false;
+    if (center == null || !_showHoldPreview) return false;
     final centerCell = widget.grid[center.row][center.col];
     if (!centerCell.isRevealed ||
         centerCell.hasMine ||
@@ -115,6 +120,7 @@ class _MinesweeperBoardWidgetState extends State<MinesweeperBoardWidget> {
               setState(() {
                 _holdCell = null;
                 _holdCancelled = true;
+                _showHoldPreview = false;
               });
               return;
             }
@@ -125,21 +131,31 @@ class _MinesweeperBoardWidgetState extends State<MinesweeperBoardWidget> {
               _holdStartGlobal = e.position;
               _holdCancelled = false;
               _longPressTriggered = false;
+              _showHoldPreview = false;
             });
 
-            // En Solitario / PvP Clásico (modo Abrir): mantener presionada una casilla cerrada
-            // coloca o quita bandera tras 360 ms sin abrirla.
-            if (pt != null &&
-                !widget.isFlagsMode &&
-                !widget.flagInputMode &&
-                widget.onCellLongPress != null &&
-                !widget.grid[pt.row][pt.col].isRevealed) {
-              _longPressTimer = Timer(const Duration(milliseconds: 360), () {
-                if (!mounted || _holdCancelled || _holdCell != pt) return;
-                _longPressTriggered = true;
-                widget.onCellLongPress!(pt.row, pt.col);
-                setState(() => _holdCell = null);
-              });
+            if (pt != null) {
+              final cell = widget.grid[pt.row][pt.col];
+              if (cell.isRevealed && !cell.hasMine && cell.adjacentMines > 0) {
+                // Mostrar vista previa 3x3 únicamente si se mantiene presionada la casilla
+                _previewTimer = Timer(const Duration(milliseconds: 180), () {
+                  if (!mounted || _holdCancelled || _holdCell != pt) return;
+                  HapticFeedback.selectionClick();
+                  setState(() => _showHoldPreview = true);
+                });
+              } else if (!widget.isFlagsMode &&
+                  !widget.flagInputMode &&
+                  widget.onCellLongPress != null &&
+                  !cell.isRevealed) {
+                // En Solitario / PvP Clásico (modo Abrir): mantener presionada una casilla cerrada
+                // coloca o quita bandera tras 360 ms sin abrirla.
+                _longPressTimer = Timer(const Duration(milliseconds: 360), () {
+                  if (!mounted || _holdCancelled || _holdCell != pt) return;
+                  _longPressTriggered = true;
+                  widget.onCellLongPress!(pt.row, pt.col);
+                  setState(() => _holdCell = null);
+                });
+              }
             }
           },
           onPointerMove: (e) {
@@ -151,6 +167,7 @@ class _MinesweeperBoardWidgetState extends State<MinesweeperBoardWidget> {
               setState(() {
                 _holdCell = null;
                 _holdCancelled = true;
+                _showHoldPreview = false;
               });
             }
           },
@@ -165,6 +182,7 @@ class _MinesweeperBoardWidgetState extends State<MinesweeperBoardWidget> {
               _holdStartGlobal = null;
               _holdCancelled = false;
               _longPressTriggered = false;
+              _showHoldPreview = false;
             });
             if (!cancelled && !didLongPress && target != null) {
               widget.onCellTap(target.row, target.col);
@@ -178,6 +196,7 @@ class _MinesweeperBoardWidgetState extends State<MinesweeperBoardWidget> {
               _holdStartGlobal = null;
               _holdCancelled = true;
               _longPressTriggered = false;
+              _showHoldPreview = false;
             });
           },
           child: Column(

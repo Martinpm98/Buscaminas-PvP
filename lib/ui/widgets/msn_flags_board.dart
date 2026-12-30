@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -100,6 +101,19 @@ class _MsnFlagsBoardWidgetState extends State<MsnFlagsBoardWidget> {
   GridPoint? _holdCell;
   Offset? _holdStartGlobal;
   bool _holdCancelled = false;
+  bool _showHoldPreview = false;
+  Timer? _previewTimer;
+
+  @override
+  void dispose() {
+    _previewTimer?.cancel();
+    super.dispose();
+  }
+
+  void _cancelPreviewTimer() {
+    _previewTimer?.cancel();
+    _previewTimer = null;
+  }
 
   @override
   void didUpdateWidget(covariant MsnFlagsBoardWidget oldWidget) {
@@ -108,7 +122,9 @@ class _MsnFlagsBoardWidgetState extends State<MsnFlagsBoardWidget> {
       _bombPreviewCenter = null;
     }
     if (widget.bombTargeting && _holdCell != null) {
+      _cancelPreviewTimer();
       _holdCell = null;
+      _showHoldPreview = false;
     }
   }
 
@@ -136,7 +152,7 @@ class _MsnFlagsBoardWidgetState extends State<MsnFlagsBoardWidget> {
 
   bool _isInHoldPreview(int r, int c) {
     final center = _holdCell;
-    if (center == null) return false;
+    if (center == null || !_showHoldPreview) return false;
     final centerCell = widget.grid[center.row][center.col];
     if (!centerCell.isRevealed ||
         centerCell.hasMine ||
@@ -242,9 +258,11 @@ class _MsnFlagsBoardWidgetState extends State<MsnFlagsBoardWidget> {
             onPointerDown: (event) {
               _activePointers.add(event.pointer);
               if (_activePointers.length > 1) {
+                _cancelPreviewTimer();
                 setState(() {
                   _holdCell = null;
                   _holdCancelled = true;
+                  _showHoldPreview = false;
                 });
                 return;
               }
@@ -254,31 +272,50 @@ class _MsnFlagsBoardWidgetState extends State<MsnFlagsBoardWidget> {
                 rows,
                 cols,
               );
+              _cancelPreviewTimer();
               setState(() {
                 _holdCell = pt;
                 _holdStartGlobal = event.position;
                 _holdCancelled = false;
+                _showHoldPreview = false;
               });
+              if (pt != null) {
+                final cell = widget.grid[pt.row][pt.col];
+                if (cell.isRevealed &&
+                    !cell.hasMine &&
+                    !cell.isClaimed &&
+                    cell.adjacentMines > 0) {
+                  _previewTimer = Timer(const Duration(milliseconds: 180), () {
+                    if (!mounted || _holdCancelled || _holdCell != pt) return;
+                    HapticFeedback.selectionClick();
+                    setState(() => _showHoldPreview = true);
+                  });
+                }
+              }
             },
             onPointerMove: (event) {
               if (_holdCell == null || _holdStartGlobal == null) return;
               final dist = (event.position - _holdStartGlobal!).distance;
               if (dist > cellSize * 0.72) {
+                _cancelPreviewTimer();
                 HapticFeedback.selectionClick();
                 setState(() {
                   _holdCell = null;
                   _holdCancelled = true;
+                  _showHoldPreview = false;
                 });
               }
             },
             onPointerUp: (event) {
               _activePointers.remove(event.pointer);
+              _cancelPreviewTimer();
               final target = _holdCell;
               final cancelled = _holdCancelled;
               setState(() {
                 _holdCell = null;
                 _holdStartGlobal = null;
                 _holdCancelled = false;
+                _showHoldPreview = false;
               });
               if (!cancelled && target != null) {
                 widget.onCellTap(target.row, target.col);
@@ -286,10 +323,12 @@ class _MsnFlagsBoardWidgetState extends State<MsnFlagsBoardWidget> {
             },
             onPointerCancel: (event) {
               _activePointers.remove(event.pointer);
+              _cancelPreviewTimer();
               setState(() {
                 _holdCell = null;
                 _holdStartGlobal = null;
                 _holdCancelled = true;
+                _showHoldPreview = false;
               });
             },
             child: gridWidget,
