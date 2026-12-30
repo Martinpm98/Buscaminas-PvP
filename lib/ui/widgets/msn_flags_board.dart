@@ -95,13 +95,20 @@ class MsnFlagsBoardWidget extends StatefulWidget {
 }
 
 class _MsnFlagsBoardWidgetState extends State<MsnFlagsBoardWidget> {
+  final Set<int> _activePointers = {};
   GridPoint? _bombPreviewCenter;
+  GridPoint? _holdCell;
+  Offset? _holdStartGlobal;
+  bool _holdCancelled = false;
 
   @override
   void didUpdateWidget(covariant MsnFlagsBoardWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.bombTargeting && _bombPreviewCenter != null) {
       _bombPreviewCenter = null;
+    }
+    if (widget.bombTargeting && _holdCell != null) {
+      _holdCell = null;
     }
   }
 
@@ -125,6 +132,12 @@ class _MsnFlagsBoardWidgetState extends State<MsnFlagsBoardWidget> {
     final center = _bombPreviewCenter;
     if (center == null) return false;
     return (r - center.row).abs() <= 2 && (c - center.col).abs() <= 2;
+  }
+
+  bool _isInHoldPreview(int r, int c) {
+    final center = _holdCell;
+    if (center == null) return false;
+    return (r - center.row).abs() <= 1 && (c - center.col).abs() <= 1;
   }
 
   @override
@@ -158,6 +171,8 @@ class _MsnFlagsBoardWidgetState extends State<MsnFlagsBoardWidget> {
                 }
                 final inPreview = _isInBombPreview(r, c);
                 final isPreviewCenter = _bombPreviewCenter == pt;
+                final inHold = !widget.bombTargeting && _isInHoldPreview(r, c);
+                final isHoldCenter = !widget.bombTargeting && _holdCell == pt;
 
                 return _MsnCellTile(
                   cell: cell,
@@ -165,17 +180,16 @@ class _MsnFlagsBoardWidgetState extends State<MsnFlagsBoardWidget> {
                   bracketColor: bracketColor,
                   inBombPreview: inPreview,
                   isBombPreviewCenter: isPreviewCenter,
-                  onTap: widget.bombTargeting
-                      ? null
-                      : () => widget.onCellTap(r, c),
+                  inHoldPreview: inHold,
+                  isHoldCenter: isHoldCenter,
                 );
               }),
             );
           }),
         );
 
-        // En modo Bomba 5x5: mantener presionado y arrastrar muestra la vista previa
-        // de las 25 casillas afectadas; soltar detona (arrastrar fuera cancela).
+        // En modo normal: mantener presionada una casilla muestra vista previa 3x3
+        // de las cercanas; al soltar hace el toque normal, y al arrastrar se cancela.
         if (widget.bombTargeting) {
           gridWidget = Listener(
             behavior: HitTestBehavior.opaque,
@@ -212,6 +226,64 @@ class _MsnFlagsBoardWidgetState extends State<MsnFlagsBoardWidget> {
             },
             onPointerCancel: (_) {
               setState(() => _bombPreviewCenter = null);
+            },
+            child: gridWidget,
+          );
+        } else {
+          gridWidget = Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (event) {
+              _activePointers.add(event.pointer);
+              if (_activePointers.length > 1) {
+                setState(() {
+                  _holdCell = null;
+                  _holdCancelled = true;
+                });
+                return;
+              }
+              final pt = _pointFromOffset(
+                event.localPosition,
+                cellSize,
+                rows,
+                cols,
+              );
+              setState(() {
+                _holdCell = pt;
+                _holdStartGlobal = event.position;
+                _holdCancelled = false;
+              });
+            },
+            onPointerMove: (event) {
+              if (_holdCell == null || _holdStartGlobal == null) return;
+              final dist = (event.position - _holdStartGlobal!).distance;
+              if (dist > cellSize * 0.72) {
+                HapticFeedback.selectionClick();
+                setState(() {
+                  _holdCell = null;
+                  _holdCancelled = true;
+                });
+              }
+            },
+            onPointerUp: (event) {
+              _activePointers.remove(event.pointer);
+              final target = _holdCell;
+              final cancelled = _holdCancelled;
+              setState(() {
+                _holdCell = null;
+                _holdStartGlobal = null;
+                _holdCancelled = false;
+              });
+              if (!cancelled && target != null) {
+                widget.onCellTap(target.row, target.col);
+              }
+            },
+            onPointerCancel: (event) {
+              _activePointers.remove(event.pointer);
+              setState(() {
+                _holdCell = null;
+                _holdStartGlobal = null;
+                _holdCancelled = true;
+              });
             },
             child: gridWidget,
           );
@@ -258,7 +330,8 @@ class _MsnCellTile extends StatelessWidget {
   final Color? bracketColor;
   final bool inBombPreview;
   final bool isBombPreviewCenter;
-  final VoidCallback? onTap;
+  final bool inHoldPreview;
+  final bool isHoldCenter;
 
   const _MsnCellTile({
     required this.cell,
@@ -266,7 +339,8 @@ class _MsnCellTile extends StatelessWidget {
     required this.bracketColor,
     required this.inBombPreview,
     required this.isBombPreviewCenter,
-    required this.onTap,
+    required this.inHoldPreview,
+    required this.isHoldCenter,
   });
 
   @override
@@ -355,7 +429,7 @@ class _MsnCellTile extends StatelessWidget {
       );
     }
 
-    if (bracketColor != null || inBombPreview) {
+    if (bracketColor != null || inBombPreview || inHoldPreview) {
       content = Stack(
         children: [
           content,
@@ -364,6 +438,24 @@ class _MsnCellTile extends StatelessWidget {
               child: IgnorePointer(
                 child: CustomPaint(
                   painter: _CornerBracketsPainter(color: bracketColor!),
+                ),
+              ),
+            ),
+          if (inHoldPreview)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: isHoldCenter
+                        ? const Color(0x66FFFFFF)
+                        : const Color(0x33FFFFFF),
+                    border: Border.all(
+                      color: isHoldCenter
+                          ? Colors.white
+                          : const Color(0xCCFFF59D),
+                      width: isHoldCenter ? 2.0 : 1.1,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -401,11 +493,7 @@ class _MsnCellTile extends StatelessWidget {
       );
     }
 
-    if (onTap == null) return content;
-    return GestureDetector(
-      onTap: onTap,
-      child: content,
-    );
+    return content;
   }
 }
 

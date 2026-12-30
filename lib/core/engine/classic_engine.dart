@@ -14,10 +14,12 @@ class ClassicEngine {
   final BoardSize size;
   final int seed;
   final bool deterministicOpening;
+  final bool sequentialExplosion;
 
   late final List<List<Cell>> grid;
   bool _minesPlaced = false;
   ClassicStatus status = ClassicStatus.playing;
+  GridPoint? detonatedCell;
   int revealedSafeCount = 0;
   int flagsPlaced = 0;
 
@@ -25,6 +27,7 @@ class ClassicEngine {
     required this.size,
     int? seed,
     this.deterministicOpening = false,
+    this.sequentialExplosion = false,
   }) : seed = seed ?? Random().nextInt(1 << 30) {
     grid = List.generate(
       size.rows,
@@ -100,8 +103,11 @@ class ClassicEngine {
     if (cell.hasMine) {
       cell.isRevealed = true;
       cell.exploded = true;
+      detonatedCell = GridPoint(row, col);
       status = ClassicStatus.lost;
-      _revealAllMines();
+      if (!sequentialExplosion) {
+        _revealAllMines();
+      }
       return true;
     }
 
@@ -159,6 +165,37 @@ class ClassicEngine {
           }
         }
       }
+    }
+  }
+
+  /// Devuelve todas las demás minas ordenadas por distancia a la mina detonada
+  /// para animar la explosión en cadena estilo Buscaminas de Windows 7.
+  List<GridPoint> otherMinesOrderedByDistance() {
+    final origin = detonatedCell ?? const GridPoint(0, 0);
+    final mines = <GridPoint>[];
+    for (int r = 0; r < rows; r++) {
+      for (int c = 0; c < cols; c++) {
+        if (grid[r][c].hasMine && !(r == origin.row && c == origin.col)) {
+          mines.add(GridPoint(r, c));
+        }
+      }
+    }
+    mines.sort((a, b) {
+      final da = (a.row - origin.row) * (a.row - origin.row) +
+          (a.col - origin.col) * (a.col - origin.col);
+      final db = (b.row - origin.row) * (b.row - origin.row) +
+          (b.col - origin.col) * (b.col - origin.col);
+      return da.compareTo(db);
+    });
+    return mines;
+  }
+
+  void detonateMineAt(int row, int col) {
+    if (!_inBounds(row, col)) return;
+    final cell = grid[row][col];
+    if (cell.hasMine) {
+      cell.isRevealed = true;
+      cell.exploded = true;
     }
   }
 

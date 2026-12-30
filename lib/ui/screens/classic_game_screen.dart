@@ -49,6 +49,7 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
 
   Timer? _clockTimer;
   Timer? _aiTimer;
+  Timer? _explosionTimer;
   int _elapsedSeconds = 0;
   bool _flagMode = false;
   bool _matchEnded = false;
@@ -81,12 +82,14 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
   void _initMatch(int? seed) {
     _clockTimer?.cancel();
     _aiTimer?.cancel();
+    _explosionTimer?.cancel();
 
     final matchSeed = seed ?? Random().nextInt(1 << 30);
     _engine = ClassicEngine(
       size: widget.boardSize,
       seed: matchSeed,
       deterministicOpening: _isPvp,
+      sequentialExplosion: true,
     );
     _elapsedSeconds = 0;
     _matchEnded = false;
@@ -175,6 +178,7 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
   void dispose() {
     _clockTimer?.cancel();
     _aiTimer?.cancel();
+    _explosionTimer?.cancel();
     _msgSub?.cancel();
     _connSub?.cancel();
     widget.transport?.dispose();
@@ -210,14 +214,6 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
     _syncAfterMove();
   }
 
-  void _onCellLongPress(int row, int col) {
-    if (_matchEnded) return;
-    if (_engine.toggleFlag(row, col)) {
-      HapticFeedback.lightImpact();
-      setState(() {});
-    }
-  }
-
   void _syncAfterMove() {
     if (_isPvp && widget.transport != null) {
       widget.transport!.send(
@@ -241,14 +237,60 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
     } else if (_engine.status == ClassicStatus.lost) {
       HapticFeedback.heavyImpact();
       widget.services.sound.playBombBlast();
-      if (_isPvp) {
-        _finishPvpMatch(
-          didWin: false,
-          reason: 'Detonaste una mina. $_opponentLabel gana la partida.',
-        );
-      } else {
-        _finishSoloMatch(won: false);
+      _playChainExplosionAndFinish();
+    }
+  }
+
+  /// Animación de explosión en cadena estilo Buscaminas de Windows 7:
+  /// detona todas las demás minas del tablero desde la más cercana a la más lejana
+  /// antes de mostrar el cuadro de resultado.
+  void _playChainExplosionAndFinish() {
+    if (_matchEnded) return;
+    _matchEnded = true;
+    _clockTimer?.cancel();
+    _aiTimer?.cancel();
+
+    final remainingMines = _engine.otherMinesOrderedByDistance();
+    if (remainingMines.isEmpty) {
+      _completeLossAfterAnimation();
+      return;
+    }
+
+    int idx = 0;
+    final stepMs = (1100 ~/ remainingMines.length).clamp(24, 95);
+    _explosionTimer = Timer.periodic(Duration(milliseconds: stepMs), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
       }
+      if (idx >= remainingMines.length) {
+        timer.cancel();
+        Future<void>.delayed(const Duration(milliseconds: 420), () {
+          if (mounted) _completeLossAfterAnimation();
+        });
+        return;
+      }
+
+      final pt = remainingMines[idx];
+      _engine.detonateMineAt(pt.row, pt.col);
+      if (idx % 3 == 0) {
+        HapticFeedback.lightImpact();
+        widget.services.sound.playBombBlast();
+      }
+      idx++;
+      setState(() {});
+    });
+  }
+
+  void _completeLossAfterAnimation() {
+    if (_isPvp) {
+      _finishPvpMatch(
+        didWin: false,
+        reason: 'Detonaste una mina. $_opponentLabel gana la partida.',
+        alreadyEnded: true,
+      );
+    } else {
+      _finishSoloMatch(won: false);
     }
   }
 
@@ -280,8 +322,9 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
   Future<void> _finishPvpMatch({
     required bool didWin,
     required String reason,
+    bool alreadyEnded = false,
   }) async {
-    if (_matchEnded) return;
+    if (_matchEnded && !alreadyEnded) return;
     _matchEnded = true;
     _clockTimer?.cancel();
     _aiTimer?.cancel();
@@ -478,7 +521,6 @@ class _ClassicGameScreenState extends State<ClassicGameScreen> {
               grid: _engine.grid,
               isFlagsMode: false,
               onCellTap: _onCellTap,
-              onCellLongPress: _onCellLongPress,
             ),
           ),
           AdBannerWidget(adService: widget.services.ads),

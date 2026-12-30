@@ -8,8 +8,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('HomeScreen displays all 3 game modes and Achievements',
+  testWidgets('HomeScreen displays all 3 game modes and Achievements without scrolling',
       (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     SharedPreferences.setMockInitialValues({});
     final services = AppServices.create();
     await services.prefs.init();
@@ -21,9 +26,11 @@ void main() {
     expect(find.text('PvP Flags'), findsOneWidget);
     expect(find.text('PvP Clásico'), findsOneWidget);
     expect(find.text('Solitario'), findsOneWidget);
-
-    await tester.scrollUntilVisible(find.text('Logros'), 200);
     expect(find.text('Logros'), findsOneWidget);
+
+    // Verificar que Logros sea visible directamente en pantalla sin hacer scroll
+    final logrosRect = tester.getRect(find.text('Logros'));
+    expect(logrosRect.bottom, lessThanOrEqualTo(740.0));
 
     // Entrar a Solitario debe abrir automáticamente el diálogo de reglas
     await tester.tap(find.text('Solitario'));
